@@ -1,5 +1,10 @@
 name: build
-on: [push, pull_request]
+
+on:
+  workflow_dispatch:        # 新增：允许在 Actions 页面手动点击运行
+  push:                     # 保留原自动触发；若只想手动触发，删掉这两行
+  pull_request:
+
 jobs:
   build:
     runs-on: ${{ matrix.os }}
@@ -7,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+        os: [windows-latest]   # 改为只跑 Windows
         build_type: [RelWithDebInfo, Debug]
         ui: [gui, cli]
         scripting: [lua, noscripts]
