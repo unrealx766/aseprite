@@ -7,6 +7,7 @@ on:
         description: '要发布的版本号（如 v1.3.0）；留空则只构建不发布'
         required: false
         type: string
+        default: 'v1.3.18.6'
   push:
     branches: [main]
     tags: ['v*']          # 打 v 开头的 tag 时自动发布
@@ -41,19 +42,15 @@ jobs:
     - name: Generating Makefiles
       shell: bash
       run: |
-        export enable_ccache=off
-        export laf_backend=skia
-        export enable_scripting=on
-        export skia_arch=x64
         cmake -S . -B build -G Ninja \
           -DCMAKE_BUILD_TYPE=RelWithDebInfo \
           -DCMAKE_OSX_DEPLOYMENT_TARGET=10.14 \
           -DENABLE_TESTS=ON \
-          -DENABLE_SCRIPTING=$enable_scripting \
-          -DENABLE_CCACHE=$enable_ccache \
-          -DLAF_BACKEND=$laf_backend \
+          -DENABLE_SCRIPTING=ON \
+          -DENABLE_I18N_STRINGS=ON \
+          -DLAF_BACKEND=skia \
           -DSKIA_DIR=$(realpath skia) \
-          -DSKIA_LIBRARY_DIR=$(realpath skia/out/Release-$skia_arch)
+          -DSKIA_LIBRARY_DIR=$(realpath skia/out/Release-x64)
 
     - name: Compiling
       shell: bash
@@ -70,7 +67,39 @@ jobs:
         cd tests
         bash run-tests.sh
 
-    # ===== 以下是新增的产物与发布步骤 =====
+    # ===== 翻译校验：确认编出了中文，杜绝无中文的坏包 =====
+    - name: Verify translations
+      shell: bash
+      run: |
+        # ENABLE_I18N_STRINGS=ON 会把 aseprite/strings 仓库检出到 data/strings.git
+        strings_dir="build/bin/data/strings.git"
+        if [ ! -d "$strings_dir" ]; then
+          echo "::error::找不到翻译目录 $strings_dir，请确认已加 -DENABLE_I18N_STRINGS=ON"
+          exit 1
+        fi
+        # 排除 en.ini（源语言），并要求文件内含真实的翻译段落 [xxx]
+        found=false
+        for translation in "$strings_dir"/*.ini; do
+          if [ "${translation##*/}" != "en.ini" ] && [ -f "$translation" ] \
+             && grep -Eq '^[[:space:]]*\[[^]]+\]' "$translation"; then
+            found=true
+            break
+          fi
+        done
+        if [ "$found" != true ]; then
+          echo "::error::$strings_dir 中没有非英语翻译内容，构建出的包不含中文"
+          exit 1
+        fi
+        count=$(find "$strings_dir" -maxdepth 1 -name '*.ini' ! -name 'en.ini' | wc -l)
+        echo "检测到 $count 个非英语翻译文件"
+        if find "$strings_dir" -maxdepth 1 -iname 'zh*.ini' | grep -q .; then
+          echo "中文语言文件："
+          find "$strings_dir" -maxdepth 1 -iname 'zh*.ini' -exec basename {} \;
+        else
+          echo "::warning::未发现 zh*.ini（简体/繁体），界面语言列表可能没有中文"
+        fi
+
+    # ===== 打包与发布 =====
     - name: Package
       shell: bash
       run: |
